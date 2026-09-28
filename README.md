@@ -73,8 +73,7 @@ AspirantWire/
 │   ├── middleware/
 │   ├── index.js
 │   └── package.json
-├── .gitignore
-└── STRUCTURE.md         # Detailed architecture
+└── .gitignore
 ```
 
 ## Key Features
@@ -134,7 +133,6 @@ npm run dev          # Start with nodemon (auto-reload)
 
 ## Documentation
 
-- `STRUCTURE.md` - Detailed project architecture and folder organization
 - API endpoints documented in backend routes
 
 ## Browser Support
