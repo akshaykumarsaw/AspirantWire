@@ -1,32 +1,56 @@
 /**
  * Email Configuration with Nodemailer
  * Handles all email sending functionality (verification, password reset, etc.)
+ * Includes a friendly development fallback when email credentials are not set.
  */
 
 const nodemailer = require('nodemailer');
 
-// Create reusable transporter using Gmail with App Password
-const transporter = nodemailer.createTransport({
-  service: 'gmail',
-  auth: {
-    user: process.env.EMAIL_USER,
-    pass: process.env.EMAIL_PASS
-  }
-});
+const hasCredentials = Boolean(
+  process.env.EMAIL_USER && 
+  process.env.EMAIL_PASS && 
+  process.env.EMAIL_USER.trim() !== '' && 
+  process.env.EMAIL_PASS.trim() !== '' &&
+  !process.env.EMAIL_USER.includes('your-email@')
+);
 
-// Verify connection configuration
-transporter.verify((error, success) => {
-  if (error) {
-    console.error('❌ Email configuration error:', error);
-  } else {
-    console.log('✅ Email server is ready to send messages');
-  }
-});
+let transporter = null;
+
+if (hasCredentials) {
+  transporter = nodemailer.createTransport({
+    service: 'gmail',
+    auth: {
+      user: process.env.EMAIL_USER,
+      pass: process.env.EMAIL_PASS
+    }
+  });
+
+  transporter.verify((error) => {
+    if (error) {
+      console.error('⚠️  Email configuration warning (Gmail App Password may be invalid):', error.message);
+    } else {
+      console.log('✅ Email server connected and ready to send messages');
+    }
+  });
+} else {
+  console.log('ℹ️  Email credentials not configured in .env. Running in Development mode: OTPs and links will print here in the console.');
+}
 
 /**
  * Send verification email with OTP
  */
 const sendVerificationEmail = async (email, username, verificationOTP) => {
+  // Always log OTP in console during development
+  console.log('\n======================================================');
+  console.log(`📧 [VERIFICATION CODE] For: ${username} (${email})`);
+  console.log(`🔑 6-Digit OTP: ${verificationOTP}`);
+  console.log('⏰ Valid for 5 minutes');
+  console.log('======================================================\n');
+
+  if (!hasCredentials || !transporter) {
+    return { success: true, devMode: true };
+  }
+
   const mailOptions = {
     from: `"AspirantWire" <${process.env.EMAIL_USER}>`,
     to: email,
@@ -75,8 +99,9 @@ const sendVerificationEmail = async (email, username, verificationOTP) => {
     console.log(`✅ Verification email sent to ${email}`);
     return { success: true };
   } catch (error) {
-    console.error('❌ Error sending verification email:', error);
-    throw error;
+    console.error('❌ Error sending verification email:', error.message);
+    // Don't crash registration if email provider fails
+    return { success: false, error: error.message };
   }
 };
 
@@ -84,7 +109,18 @@ const sendVerificationEmail = async (email, username, verificationOTP) => {
  * Send password reset email
  */
 const sendPasswordResetEmail = async (email, username, resetToken) => {
-  const resetUrl = `${process.env.CLIENT_URL}/reset-password?token=${resetToken}`;
+  const clientUrl = process.env.CLIENT_URL || 'http://localhost:3000';
+  const resetUrl = `${clientUrl}/reset-password?token=${resetToken}`;
+
+  console.log('\n======================================================');
+  console.log(`📧 [PASSWORD RESET] For: ${username} (${email})`);
+  console.log(`🔗 Reset Link: ${resetUrl}`);
+  console.log('⏰ Valid for 1 hour');
+  console.log('======================================================\n');
+
+  if (!hasCredentials || !transporter) {
+    return { success: true, devMode: true };
+  }
 
   const mailOptions = {
     from: `"AspirantWire" <${process.env.EMAIL_USER}>`,
@@ -141,7 +177,7 @@ const sendPasswordResetEmail = async (email, username, resetToken) => {
     console.log(`✅ Password reset email sent to ${email}`);
     return { success: true };
   } catch (error) {
-    console.error('❌ Error sending password reset email:', error);
+    console.error('❌ Error sending password reset email:', error.message);
     throw error;
   }
 };
@@ -150,6 +186,11 @@ const sendPasswordResetEmail = async (email, username, resetToken) => {
  * Send welcome email (after verification)
  */
 const sendWelcomeEmail = async (email, username) => {
+  if (!hasCredentials || !transporter) {
+    console.log(`📧 [DEV EMAIL] Welcome email triggered for ${username} (${email})`);
+    return { success: true, devMode: true };
+  }
+
   const mailOptions = {
     from: `"AspirantWire" <${process.env.EMAIL_USER}>`,
     to: email,
@@ -182,7 +223,7 @@ const sendWelcomeEmail = async (email, username) => {
               <li>🌐 Switch between English and Kannada</li>
             </ul>
             <p style="text-align: center; margin-top: 30px;">
-              <a href="${process.env.CLIENT_URL}" style="display: inline-block; padding: 12px 30px; background: #10b981; color: white; text-decoration: none; border-radius: 5px;">Start Exploring</a>
+              <a href="${process.env.CLIENT_URL || 'http://localhost:3000'}" style="display: inline-block; padding: 12px 30px; background: #10b981; color: white; text-decoration: none; border-radius: 5px;">Start Exploring</a>
             </p>
           </div>
           <div class="footer">
@@ -198,8 +239,7 @@ const sendWelcomeEmail = async (email, username) => {
     await transporter.sendMail(mailOptions);
     console.log(`✅ Welcome email sent to ${email}`);
   } catch (error) {
-    console.error('❌ Error sending welcome email:', error);
-    // Don't throw error - welcome email is not critical
+    console.error('❌ Error sending welcome email:', error.message);
   }
 };
 

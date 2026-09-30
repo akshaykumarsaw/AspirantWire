@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import axios from 'axios';
-import { Loader2, CheckCircle2, XCircle, LogIn, ArrowLeft } from 'lucide-react';
+import { Loader2, CheckCircle2, XCircle, LogIn, ArrowLeft, RefreshCw, KeyRound } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 const VerifyEmail = () => {
@@ -12,11 +12,16 @@ const VerifyEmail = () => {
   const [email, setEmail] = useState('');
   const [otp, setOtp] = useState(['', '', '', '', '', '']);
   const [timeLeft, setTimeLeft] = useState(300); // 5 minutes in seconds
+  const [devOtp, setDevOtp] = useState('');
+  const [isResending, setIsResending] = useState(false);
 
-  // Get email from navigation state
+  // Get email and devOTP from navigation state
   useEffect(() => {
     if (location.state?.email) {
       setEmail(location.state.email);
+      if (location.state?.devOTP) {
+        setDevOtp(location.state.devOTP);
+      }
     } else {
       setStatus('error');
       setMessage('Email not found. Please register again.');
@@ -31,7 +36,7 @@ const VerifyEmail = () => {
     }
     if (timeLeft === 0 && status === 'input') {
       setStatus('error');
-      setMessage('OTP expired. Please register again.');
+      setMessage('OTP expired. Please request a new code.');
     }
   }, [timeLeft, status]);
 
@@ -43,13 +48,44 @@ const VerifyEmail = () => {
 
     // Auto-focus next input
     if (value && index < 5) {
-      document.getElementById(`otp-${index + 1}`).focus();
+      const nextInput = document.getElementById(`otp-${index + 1}`);
+      if (nextInput) nextInput.focus();
     }
   };
 
   const handleOtpKeyDown = (index, e) => {
     if (e.key === 'Backspace' && !otp[index] && index > 0) {
-      document.getElementById(`otp-${index - 1}`).focus();
+      const prevInput = document.getElementById(`otp-${index - 1}`);
+      if (prevInput) prevInput.focus();
+    }
+  };
+
+  const handleAutoFill = (codeToFill) => {
+    const code = String(codeToFill || devOtp).trim();
+    if (!code) return;
+    const digits = code.split('').slice(0, 6);
+    while (digits.length < 6) digits.push('');
+    setOtp(digits);
+    toast.success('Code auto-filled!');
+  };
+
+  const handleResendOtp = async () => {
+    if (!email) return;
+    setIsResending(true);
+    try {
+      const res = await axios.post('/api/users/resend-otp', { email });
+      setTimeLeft(300);
+      setStatus('input');
+      setMessage('');
+      if (res.data?.devOTP) {
+        setDevOtp(res.data.devOTP);
+      }
+      toast.success(res.data?.msg || 'Verification code resent!');
+    } catch (err) {
+      const errorMsg = err.response?.data?.msg || 'Failed to resend code';
+      toast.error(errorMsg);
+    } finally {
+      setIsResending(false);
     }
   };
 
@@ -65,23 +101,10 @@ const VerifyEmail = () => {
     setMessage('');
 
     try {
-      const baseUrl = axios.defaults.baseURL || 'http://localhost:5000';
-      const res = await fetch(`${baseUrl}/api/users/verify-email-otp`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, otp: otpCode })
-      });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        setStatus('error');
-        setMessage(data.msg || 'Verification failed');
-        return;
-      }
+      const res = await axios.post('/api/users/verify-email-otp', { email, otp: otpCode });
 
       setStatus('success');
-      setMessage(data.msg || 'Email verified successfully!');
+      setMessage(res.data?.msg || 'Email verified successfully!');
       toast.success('Email verified! Redirecting to login...');
 
       setTimeout(() => {
@@ -90,8 +113,9 @@ const VerifyEmail = () => {
     } catch (err) {
       console.error('❌ Verification error:', err);
       setStatus('error');
-      setMessage(err.message || 'Network error. Please try again.');
-      toast.error('Verification failed');
+      const errorMsg = err.response?.data?.msg || err.message || 'Verification failed';
+      setMessage(errorMsg);
+      toast.error(errorMsg);
     }
   };
 
@@ -143,6 +167,23 @@ const VerifyEmail = () => {
             </p>
           </div>
 
+          {/* Development Helper Badge */}
+          {devOtp && (status === 'input' || status === 'error') && (
+            <div className="p-3 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-xl text-left text-sm flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-blue-800 dark:text-blue-300">
+                <KeyRound size={18} className="shrink-0" />
+                <span>Dev OTP: <strong className="font-mono tracking-wider">{devOtp}</strong></span>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleAutoFill(devOtp)}
+                className="px-2.5 py-1 text-xs font-semibold bg-blue-600 text-white rounded-md hover:bg-blue-700 transition"
+              >
+                Auto-fill
+              </button>
+            </div>
+          )}
+
           {(status === 'input' || status === 'verifying') && (
             <div className="space-y-4 pt-4">
               {/* OTP Input Fields */}
@@ -180,13 +221,19 @@ const VerifyEmail = () => {
                 Verify Code
               </button>
 
-              {/* Resend Link */}
-              <p className="text-sm text-gray-600 dark:text-gray-400">
-                Didn't receive the code?{' '}
-                <Link to="/register" className="text-primary-600 dark:text-primary-400 font-semibold hover:underline">
-                  Register again
-                </Link>
-              </p>
+              {/* Resend Link / Action */}
+              <div className="pt-2 flex items-center justify-center gap-2 text-sm text-gray-600 dark:text-gray-400">
+                <span>Didn't receive the code?</span>
+                <button
+                  type="button"
+                  onClick={handleResendOtp}
+                  disabled={isResending}
+                  className="inline-flex items-center gap-1 text-primary-600 dark:text-primary-400 font-semibold hover:underline disabled:opacity-50"
+                >
+                  <RefreshCw size={14} className={isResending ? 'animate-spin' : ''} />
+                  Resend Code
+                </button>
+              </div>
             </div>
           )}
 
@@ -211,17 +258,28 @@ const VerifyEmail = () => {
 
           {status === 'error' && (
             <div className="space-y-4 pt-2">
-              <Link 
-                to="/register" 
-                className="w-full inline-flex items-center justify-center gap-2 px-6 py-3 bg-primary-600 text-white font-semibold rounded-lg hover:bg-primary-700 transition-all duration-300 shadow-lg"
-              >
-                Register Again
-              </Link>
+              <div className="flex gap-2 justify-center">
+                <button
+                  type="button"
+                  onClick={handleResendOtp}
+                  disabled={isResending || !email}
+                  className="flex-1 inline-flex items-center justify-center gap-2 px-6 py-3 bg-primary-600 text-white font-semibold rounded-lg hover:bg-primary-700 transition-all duration-300 shadow-lg disabled:opacity-50"
+                >
+                  <RefreshCw size={18} className={isResending ? 'animate-spin' : ''} />
+                  Send New Code
+                </button>
+                <Link 
+                  to="/register" 
+                  className="flex-1 inline-flex items-center justify-center gap-2 px-6 py-3 bg-gray-100 dark:bg-slate-800 text-gray-900 dark:text-white font-semibold rounded-lg hover:bg-gray-200 dark:hover:bg-slate-700 transition-all duration-300"
+                >
+                  Register Again
+                </Link>
+              </div>
               <Link 
                 to="/" 
-                className="w-full inline-flex items-center justify-center gap-2 px-6 py-3 bg-gray-100 dark:bg-slate-800 text-gray-900 dark:text-white font-semibold rounded-lg hover:bg-gray-200 dark:hover:bg-slate-700 transition-all duration-300"
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
               >
-                <ArrowLeft size={18} />
+                <ArrowLeft size={16} />
                 Back Home
               </Link>
             </div>

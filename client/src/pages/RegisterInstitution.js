@@ -55,9 +55,9 @@ const RegisterInstitution = () => {
       toast.success('Registration successful!');
       toast.success('Please check your email for the verification code');
       
-      // Redirect to verification page with email
+      // Redirect to verification page with email and devOTP
       setTimeout(() => {
-        navigate('/verify-email', { state: { email } });
+        navigate('/verify-email', { state: { email, devOTP: response.data?.devOTP } });
       }, 1500);
     } catch (err) {
       console.error('Registration error:', err);

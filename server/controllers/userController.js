@@ -72,9 +72,10 @@ exports.registerUser = async (req, res) => {
       console.error('Email service error - registration');
     }
 
-    // Return success WITHOUT OTP (user must verify email first)
+    // Return success (with devOTP in development mode to simplify local testing)
     res.status(201).json({
       msg: 'Registration successful! Please check your email for the verification code.',
+      devOTP: process.env.NODE_ENV === 'development' ? verificationOTP : undefined,
       user: {
         id: user._id,
         username: user.username,
@@ -84,7 +85,7 @@ exports.registerUser = async (req, res) => {
       }
     });
   } catch (err) {
-    console.error('Error during registration');
+    console.error('Error during registration:', err);
     res.status(500).json({ msg: 'Server error during registration' });
   }
 };
@@ -241,6 +242,46 @@ exports.verifyEmailOTP = async (req, res) => {
   } catch (err) {
     console.error('❌ OTP verification error:', err);
     res.status(500).json({ msg: 'Server error during verification' });
+  }
+};
+
+/**
+ * POST /api/users/resend-otp
+ * Resend verification OTP code
+ */
+exports.resendEmailOTP = async (req, res) => {
+  try {
+    const { email } = req.body;
+
+    if (!email) {
+      return res.status(400).json({ msg: 'Email is required' });
+    }
+
+    const user = await User.findOne({ email: email.toLowerCase() });
+
+    if (!user) {
+      return res.status(404).json({ msg: 'User not found' });
+    }
+
+    if (user.emailVerified) {
+      return res.status(400).json({ msg: 'Email is already verified. You can log in.' });
+    }
+
+    // Generate fresh 6-digit OTP (expires in 5 minutes)
+    const verificationOTP = Math.floor(100000 + Math.random() * 900000).toString();
+    user.verificationOTP = verificationOTP;
+    user.verificationOTPExpires = new Date(Date.now() + 5 * 60 * 1000);
+    await user.save();
+
+    await sendVerificationEmail(user.email, user.username, verificationOTP);
+
+    res.json({
+      msg: 'A new verification code has been sent!',
+      devOTP: process.env.NODE_ENV === 'development' ? verificationOTP : undefined
+    });
+  } catch (err) {
+    console.error('❌ Resend OTP error:', err);
+    res.status(500).json({ msg: 'Server error while resending OTP' });
   }
 };
 

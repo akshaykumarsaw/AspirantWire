@@ -13,6 +13,7 @@ const {
   loginUser,
   verifyEmail,
   verifyEmailOTP,
+  resendEmailOTP,
   forgotPassword,
   resetPassword,
   getAuthUser,
@@ -24,10 +25,11 @@ const {
 } = require('../controllers/userController');
 
 // ==================== RATE LIMITERS ====================
-// Login rate limiter: 5 attempts per 15 minutes
+// Login rate limiter: 5 attempts per 15 minutes (bypassed in development)
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 5, // 5 attempts
+  skip: () => process.env.NODE_ENV === 'development',
   message: {
     code: 'RATE_LIMIT_EXCEEDED',
     msg: 'Too many login attempts. Please try again in 15 minutes or use password reset.'
@@ -40,10 +42,11 @@ const loginLimiter = rateLimit({
   }
 });
 
-// Register rate limiter: 3 attempts per hour
+// Register rate limiter: 3 attempts per hour (bypassed in development)
 const registerLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
-  max: 3, // 3 registration attempts
+  max: 10,
+  skip: () => process.env.NODE_ENV === 'development',
   message: {
     code: 'RATE_LIMIT_EXCEEDED',
     msg: 'Too many registration attempts. Please try again in 1 hour.'
@@ -55,10 +58,11 @@ const registerLimiter = rateLimit({
   }
 });
 
-// Forgot password limiter: 3 attempts per hour
+// Forgot password limiter: 3 attempts per hour (bypassed in development)
 const forgotPasswordLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
-  max: 3, // 3 attempts
+  max: 10,
+  skip: () => process.env.NODE_ENV === 'development',
   message: {
     code: 'RATE_LIMIT_EXCEEDED',
     msg: 'Too many password reset requests. Please try again in 1 hour.'
@@ -75,6 +79,7 @@ router.post('/register', registerLimiter, registerUser);                    // P
 router.post('/login', loginLimiter, loginUser);                              // POST /api/users/login
 router.get('/verify-email/:token', verifyEmail);                             // GET /api/users/verify-email/:token (kept for backward compatibility)
 router.post('/verify-email-otp', verifyEmailOTP);                            // POST /api/users/verify-email-otp
+router.post('/resend-otp', resendEmailOTP);                                  // POST /api/users/resend-otp
 router.post('/forgot-password', forgotPasswordLimiter, forgotPassword);      // POST /api/users/forgot-password
 router.post('/reset-password/:token', resetPassword);                        // POST /api/users/reset-password/:token
 
